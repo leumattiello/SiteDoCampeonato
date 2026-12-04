@@ -1,0 +1,73 @@
+name: Guerreiros — coletar Humberto (piloto)
+on:
+  workflow_dispatch:
+    inputs:
+      max_windows:
+        description: Meses a consultar nesta execução (1–12)
+        required: false
+        default: '2'
+        type: choice
+        options: ['1', '2', '4', '8', '12']
+  schedule:
+    - cron: '41 3 * * *'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: guerreiros-humberto-piloto
+  cancel-in-progress: false
+
+jobs:
+  coletar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Restaurar janelas já coletadas (cache não permanente)
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache/guerreiros/humberto_m/
+          key: guerreiros-piloto-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            guerreiros-piloto-v1-
+      - name: Buscar partidas ranqueadas públicas de Humberto_M
+        env:
+          MAX_WINDOWS: ${{ github.event.inputs.max_windows || '2' }}
+        run: python3 scripts/collect_guerreiros.py --username Humberto_M --max-windows "$MAX_WINDOWS"
+      - name: Persistir cache para a próxima execução
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: .cache/guerreiros/humberto_m/
+          key: guerreiros-piloto-v1-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Guardar cópia para auditoria e recuperação
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: guerreiros-humberto-piloto
+          path: |
+            .cache/guerreiros/humberto_m/
+            data/guerreiros/humberto_m.json
+          retention-days: 30
+          if-no-files-found: warn
+      - name: Resumo de cobertura
+        if: success()
+        run: |
+          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          from pathlib import Path
+          path = Path('data/guerreiros/humberto_m.json')
+          data = json.loads(path.read_text(encoding='utf-8'))
+          c = data['coverage']
+          print('## Guerreiros — piloto Humberto_M')
+          print()
+          print('Somente partidas públicas ranqueadas, encerradas.')
+          print(f"- Partidas únicas coletadas: {data['totalGames']}")
+          print(f"- Meses disponíveis: {c['monthsAvailable']}/{c['monthsRequested']}")
+          print(f"- Histórico completo para o intervalo: {'sim' if c['complete'] else 'não (parcial)'}")
+          print(f"- Início do período: {c['requestedFrom']}")
+          PY

@@ -24,6 +24,23 @@ jobs:
           node-version: '22'
       - name: Testes Python
         run: python -m unittest discover -s tests -p 'test_*.py'
+      # Consulta real limitada à janela mais recente; não interfere no campeonato.
+      # O acesso público pode estar indisponível: testes offline continuam obrigatórios.
+      - name: Guerreiros G1 — coletar amostra real de 1 mês
+        if: github.head_ref == 'feat/guerreiros-g1-coletor-rated-humberto'
+        continue-on-error: true
+        timeout-minutes: 5
+        run: python scripts/collect_guerreiros.py --username Humberto_M --max-windows 1
+      - name: Guardar amostra pública G1 para inspeção
+        if: always() && github.head_ref == 'feat/guerreiros-g1-coletor-rated-humberto'
+        uses: actions/upload-artifact@v4
+        with:
+          name: guerreiros-g1-amostra-pr-${{ github.event.pull_request.number }}
+          path: |
+            data/guerreiros/humberto_m.json
+            .cache/guerreiros/humberto_m/
+          retention-days: 7
+          if-no-files-found: warn
       - name: Testes JavaScript
         run: npm test
       - name: Checar sintaxe do site

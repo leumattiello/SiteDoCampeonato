@@ -19,6 +19,7 @@ const REINOS_CONFIG = Object.freeze({
   ABA_CONFRONTOS: '2',
   ABA_JOGADORES: 'Jogadores',
   ABA_AUDITORIA: '_AuditoriaLichess',
+  ABA_AUDITORIA_STATUS: '_AuditoriaStatusLichess',
   ABA_AUDITORIA_VINCULOS: '_AuditoriaVinculosLichess',
   ID_PLANILHA_ORIGINAL: '1YlGQwfYdT_J633frIN_wPiW3ExYqjC1gcum2xi1KwGc',
   MAX_CONSULTAS: 80,
@@ -27,6 +28,21 @@ const REINOS_CONFIG = Object.freeze({
   CURSOR_DESCOBERTA: 'DESCOBERTA_ULTIMO_CONFRONTO_V1',
   PAUSA_DESCOBERTA: 'DESCOBERTA_PAUSA_ATE_V1'
 });
+
+// A planilha mantém abas de auditoria previamente criadas, mas este script
+// não deve criar outras abas, nem mesmo quando faltar uma auditoria.
+function abaAuditoriaExistente_(spreadsheet, nome) {
+  const permitidas = [REINOS_CONFIG.ABA_AUDITORIA,
+    REINOS_CONFIG.ABA_AUDITORIA_VINCULOS,
+    REINOS_CONFIG.ABA_AUDITORIA_STATUS];
+  if (!nome || !permitidas.includes(nome)) {
+    console.error('Reinos: nome inválido de aba de auditoria; registro não gravado.');
+    return null;
+  }
+  const aba = spreadsheet.getSheetByName(nome);
+  if (!aba) console.error('Reinos: aba de auditoria ausente: '+nome+'; registro não gravado.');
+  return aba;
+}
 
 /** Execução manual, somente com propriedades de segurança preenchidas. */
 function aplicarResultados() {
@@ -144,13 +160,8 @@ function aplicarPlanoLichess_(sheet,rowNumber,expected,gameId,plano,spreadsheet)
     throw new Error('Linha '+rowNumber+': resultado escrito mas verificação falhou; revisar planilha.');
   }
   try {
-    let audit=spreadsheet.getSheetByName(REINOS_CONFIG.ABA_AUDITORIA);
-    if(!audit){
-      audit=spreadsheet.insertSheet(REINOS_CONFIG.ABA_AUDITORIA);
-      audit.appendRow(['Data UTC','Aba','Linha','ID jogo','Brancas','Pretas',
-        'Antes B','Antes C','Antes E','Depois B','Depois C','Depois E']);
-    }
-    audit.appendRow([new Date().toISOString(),REINOS_CONFIG.ABA_CONFRONTOS,rowNumber,
+    const audit=abaAuditoriaExistente_(spreadsheet,REINOS_CONFIG.ABA_AUDITORIA);
+    if(audit) audit.appendRow([new Date().toISOString(),REINOS_CONFIG.ABA_CONFRONTOS,rowNumber,
       gameId,before[0],before[3],before[1],before[2],before[4],
       after[1],after[2],after[4]]);
   }catch(e){
@@ -506,10 +517,8 @@ function gravarVinculoSeInalterado_(sheet,rowNumber,expected,game,spreadsheet) {
   SpreadsheetApp.flush();
   if(sheet.getRange(rowNumber,6).getValue()!==url)throw new Error('Falha de confirmação de vínculo; conferir linha '+rowNumber);
   try {
-    let audit=spreadsheet.getSheetByName(REINOS_CONFIG.ABA_AUDITORIA_VINCULOS);
-    if(!audit){audit=spreadsheet.insertSheet(REINOS_CONFIG.ABA_AUDITORIA_VINCULOS);
-      audit.appendRow(['UTC','Aba','Linha','Brancas','Pretas','ID público','F antes','F depois','Verificação']);}
-    audit.appendRow([new Date().toISOString(),REINOS_CONFIG.ABA_CONFRONTOS,rowNumber,
+    const audit=abaAuditoriaExistente_(spreadsheet,REINOS_CONFIG.ABA_AUDITORIA_VINCULOS);
+    if(audit) audit.appendRow([new Date().toISOString(),REINOS_CONFIG.ABA_CONFRONTOS,rowNumber,
       expected[0],expected[3],game.id,String(now[5]||''),url,'Cores, contas, modalidade e 1 dia confirmados; candidato único']);
   }catch(e){console.error('Reinos: vínculo aplicado mas auditoria falhou na linha '+rowNumber);}
   return true;
@@ -813,12 +822,8 @@ function gravarElegibilidadeSeInalterada_(sheet,proposal,referencia,spreadsheet)
   if(sheet.getRange(proposal.row,5).getValue()!==proposal.novo)
     throw new Error('Linha '+proposal.row+': gravação de elegibilidade não confirmada');
   try{
-    let audit=spreadsheet.getSheetByName(REINOS_CONFIG.ABA_AUDITORIA_STATUS);
-    if(!audit){
-      audit=spreadsheet.insertSheet(REINOS_CONFIG.ABA_AUDITORIA_STATUS);
-      audit.appendRow(['UTC','Aba','Linha','ID público','Brancas','Pretas','Status anterior','Status novo']);
-    }
-    audit.appendRow([new Date().toISOString(),REINOS_CONFIG.ABA_CONFRONTOS,proposal.row,'',
+    const audit=abaAuditoriaExistente_(spreadsheet,REINOS_CONFIG.ABA_AUDITORIA_STATUS);
+    if(audit) audit.appendRow([new Date().toISOString(),REINOS_CONFIG.ABA_CONFRONTOS,proposal.row,'',
       expected[0],expected[3],expected[4],proposal.novo]);
   }catch(error){console.error('Reinos: elegibilidade gravada, mas auditoria falhou na linha '+proposal.row);}
   return true;

@@ -343,3 +343,20 @@ test('jogo iniciado remove placar/H manual indevido em linha não congelada',()=
  assert.equal(f.rows[1][2],'');
  assert.equal(f.rows[1][4],'Em andamento');
 });
+
+test('ausência de auditoria não recria abas e não bloqueia atualização',()=>{
+ const fixtureGame=game();
+ const f=fixture({missingAudits:true,games:{Ab12Cd34:fixtureGame},
+   props:{GRAVACAO_HABILITADA:'SIM',PLANILHA_ID_AUTORIZADA:'BACKUP-IDENTIFIER'}});
+ const result=f.world.aplicarResultados();
+ assert.equal(result.aplicados,1);
+ assert.deepEqual(f.rows[2].slice(1,3),[1,0]);
+ assert.equal(f.sheets._AuditoriaLichess,undefined);
+ assert.ok(!f.writes.some(w=>w.created));
+});
+test('auditoria só aceita os três nomes expressamente definidos',()=>{
+ const f=fixture();
+ const missing=f.world.abaAuditoriaExistente_({getSheetByName:()=>null},undefined);
+ assert.equal(missing,null);
+ assert.ok(f.logs.some(s=>s.includes('nome inválido')));
+});

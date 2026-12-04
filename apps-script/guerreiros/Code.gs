@@ -203,6 +203,18 @@ function g1PlanilhaVerificada_() {
   g1Cabecalho_(configuracao, ['key', 'value']);
   return {ss: ss, partidas: partidas, controle: controle, configuracao: configuracao};
 }
+/**
+ * Planilhas convertem automaticamente "2026-12" em data: getValues()
+ * então devolve Date, apesar de getDisplayValues() exibir "2026-12".
+ * Aceitar esse estado legado sem considerar o controle duplicado/inválido.
+ */
+function g1MesControle_(raw, timezone) {
+  if (Object.prototype.toString.call(raw) === '[object Date]' &&
+      isFinite(raw.getTime())) {
+    return Utilities.formatDate(raw, timezone, 'yyyy-MM');
+  }
+  return typeof raw === 'string' ? raw : null;
+}
 function g1LerEstado_(env) {
   var config = env.configuracao.getRange(2, 1, 3, 2).getValues();
   if (config[0][0] !== 'username' || config[0][1] !== G1_CONFIG.username.toLowerCase() ||
@@ -230,7 +242,7 @@ function g1LerEstado_(env) {
   if (cRows > 400) g1Erro_('Controle com número excessivo de janelas');
   if (cRows) env.controle.getRange(2, 1, cRows, G1_CONTROLE_HEADERS.length)
     .getValues().forEach(function (row, index) {
-      var key = row[0];
+      var key = g1MesControle_(row[0], env.ss.getSpreadsheetTimeZone());
       if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(key || '') ||
           Object.prototype.hasOwnProperty.call(controle, key)) g1Erro_('Controle duplicado ou inválido');
       var rec = {
@@ -354,6 +366,9 @@ function g1GravarMes_(env, window, fetched, checkedAt) {
   var old = confirmed.controle[window.key];
   var cRow = old ? old.line : env.controle.getLastRow() + 1;
   g1Expandir_(env.controle, cRow);
+  // Impede que o Google Sheets converta o identificador YYYY-MM em uma data.
+  // Define texto ANTES do setValues, inclusive para linhas antigas reparadas.
+  env.controle.getRange(cRow, 1).setNumberFormat('@');
   env.controle.getRange(cRow, 1, 1, G1_CONTROLE_HEADERS.length).setValues([[
     window.key, window.since, window.until, checkedAt,
     monthGames.length, window.until === window.fullEnd

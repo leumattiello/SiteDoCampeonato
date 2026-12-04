@@ -31,7 +31,7 @@ class FakeSheet {
     return 0;
   }
   insertRowsAfter(row, n) { this.maxRows += n; }
-  getRange(row, col, height, width) {
+  getRange(row, col, height=1, width=1) {
     assert.ok(row >= 1 && col >= 1 && height >= 1 && width >= 1);
     return {
       getValues: () => Array.from({length: height}, (_, dr) =>

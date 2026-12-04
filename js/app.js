@@ -302,7 +302,7 @@ function drawSuggestions(){
     }).join('')+'</div>':'<div class="empty-message">Nenhuma sugestão disponível nesta consulta. A ausência de sugestões não significa que não existam jogos.</div>');
 }
 function renderAll(){drawStats();drawMyBattle();drawLeaders();drawRecent();drawOngoing();drawGlory();drawStandings();drawRounds();drawTutorials();drawHistory();drawSuggestions();}
-function refreshLichessAuth(status='') {
+function refreshLichessAuth(status='',httpStatus=null) {
   const login=byId('lichess-login'),logout=byId('lichess-logout'),account=byId('lichess-account'),message=byId('lichess-auth-message');
   if (!login || !logout || !account || !message) return;
   login.hidden=lichessAuth.connected; logout.hidden=!lichessAuth.connected;
@@ -313,12 +313,23 @@ function refreshLichessAuth(status='') {
     unavailable:'Login disponível apenas no site oficial ou em localhost com criptografia.',
     'storage-unavailable':'Seu navegador bloqueou o armazenamento temporário necessário para o login.',
     'invalid-state':'Não foi possível validar este retorno de login. Tente novamente.',
-    cancelled:'Login cancelado no Lichess.',error:'Falha ao conectar ao Lichess. Tente novamente.',
+    'invalid-code':'O Lichess retornou um código de autorização em formato inesperado.',
+    cancelled:'Login cancelado no Lichess.',
+    'token-network-error':'Não foi possível comunicar com o Lichess para concluir o login. Verifique a conexão e bloqueadores do navegador.',
+    'token-exchange-failed':'O Lichess recusou a troca do código de autorização por um token.',
+    'invalid-token-response':'O Lichess retornou um token em formato inesperado.',
+    'account-network-error':'Login autorizado, mas não foi possível consultar sua conta no Lichess. Verifique a conexão e bloqueadores.',
+    'account-verification-failed':'Login autorizado, mas o Lichess recusou a consulta dos dados da conta.',
+    'invalid-account-response':'O Lichess retornou dados de conta em formato inesperado.',
+    error:'Falha ao conectar ao Lichess. Tente novamente.',
     'revoke-failed':'Sessão encerrada localmente, mas não foi possível revogar no Lichess; revogue nas configurações da conta.',
     disconnected:'Você saiu do Lichess.',connected:'Conectado ao Lichess. Nenhum desafio foi criado.',
     'navigation-failed':'Não foi possível abrir a autorização do Lichess.'
   };
-  message.textContent=messages[status]||(!lichessAuth.available?'Login indisponível nesta prévia.':'Conexão opcional; o site funciona sem conta.');
+  const base=messages[status]||(!lichessAuth.available?'Login indisponível nesta prévia.':'Conexão opcional; o site funciona sem conta.');
+  const showHttp=['token-exchange-failed','account-verification-failed'].includes(status) &&
+    Number.isInteger(httpStatus) && httpStatus>=400 && httpStatus<600;
+  message.textContent=base+(showHttp?' (HTTP '+httpStatus+')':'');
 }
 async function init(){
   refreshLichessAuth();
@@ -333,7 +344,7 @@ async function init(){
     refreshLichessAuth(result.status);button.disabled=false;
   });
   const oauthResult=await lichessAuth.completeRedirect();
-  if(oauthResult.status!=='none')refreshLichessAuth(oauthResult.status);
+  if(oauthResult.status!=='none')refreshLichessAuth(oauthResult.status,oauthResult.httpStatus);
   document.addEventListener('click',e=>{
     const replay=e.target.closest('[data-replay-id]');if(replay){e.preventDefault();openReplay(replay.dataset.replayId);return;}
     const watching=e.target.closest('[data-watch-id]');if(watching){e.preventDefault();openWatch(watching.dataset.watchId);return;}

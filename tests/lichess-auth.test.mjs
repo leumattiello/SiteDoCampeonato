@@ -65,5 +65,74 @@ test('falha em /api/account revoga o token e não autentica',async()=>{
  }});
  await c.auth.beginLogin();const pending=JSON.parse([...c.data.values()][0]);
  c.location.search='?code=abcdefg&state='+pending.state;
- assert.equal((await c.auth.completeRedirect()).status,'error');assert.equal(revoked,true);assert.equal(c.auth.connected,false);
+ assert.equal((await c.auth.completeRedirect()).status,'account-verification-failed');assert.equal(revoked,true);assert.equal(c.auth.connected,false);
+});
+
+test('OAuth aceita códigos e tokens com mais de 512 caracteres',async()=>{
+ const token='T'.repeat(600);
+ const c=setup({fetcher:async u=>({ok:true,json:async()=>u.endsWith('/api/token')?
+    {access_token:token}:{username:'Humberto_M'}})});
+ await c.auth.beginLogin();
+ const pending=JSON.parse([...c.data.values()][0]);
+ c.location.search='?code='+('A'.repeat(600))+'&state='+pending.state;
+ const result=await c.auth.completeRedirect();
+ assert.equal(result.status,'connected');
+ assert.equal(result.account.username,'Humberto_M');
+ assert.equal(JSON.stringify(result).includes(token),false);
+});
+test('falha HTTP na troca de token exibe somente estágio e código HTTP',async()=>{
+ const c=setup({fetcher:async()=>({ok:false,status:400})});
+ await c.auth.beginLogin();
+ const pending=JSON.parse([...c.data.values()][0]);
+ c.location.search='?code=abcdefg&state='+pending.state;
+ const result=await c.auth.completeRedirect();
+ assert.deepEqual(result,{status:'token-exchange-failed',httpStatus:400});
+ assert.equal(c.auth.connected,false);
+ assert.equal(c.data.size,0);
+ assert.equal(JSON.stringify(result).includes('abcdefg'),false);
+});
+test('falha de rede na troca de token tem status específico',async()=>{
+ const c=setup({fetcher:async()=>{throw new TypeError('Failed to fetch')}});
+ await c.auth.beginLogin();
+ const pending=JSON.parse([...c.data.values()][0]);
+ c.location.search='?code=abcdefg&state='+pending.state;
+ assert.equal((await c.auth.completeRedirect()).status,'token-network-error');
+});
+test('token de formato inesperado é rejeitado sem exibir seu conteúdo',async()=>{
+ const c=setup({fetcher:async()=>({ok:true,json:async()=>({access_token:'invalid-token'})})});
+ await c.auth.beginLogin();
+ const pending=JSON.parse([...c.data.values()][0]);
+ c.location.search='?code=abcdefg&state='+pending.state;
+ const result=await c.auth.completeRedirect();
+ assert.equal(result.status,'invalid-token-response');
+ assert.equal(JSON.stringify(result).includes('invalid-token'),true); // apenas o identificador da falha, não o token
+ assert.equal(result.account,undefined);
+});
+test('falha HTTP ao consultar a conta revoga o token e informa somente HTTP',async()=>{
+ const calls=[];
+ const c=setup({fetcher:async(u,o)=>{
+   calls.push([u,o.method||'GET']);
+   if(o.method==='DELETE')return {ok:true};
+   if(u.endsWith('/api/token'))return {ok:true,json:async()=>({access_token:'abcdefghijklmnop'})};
+   return {ok:false,status:403};
+ }});
+ await c.auth.beginLogin();
+ const pending=JSON.parse([...c.data.values()][0]);
+ c.location.search='?code=abcdefg&state='+pending.state;
+ assert.deepEqual(await c.auth.completeRedirect(),{status:'account-verification-failed',httpStatus:403});
+ assert.equal(c.auth.connected,false);
+ assert.equal(calls.at(-1)[1],'DELETE');
+});
+test('rede indisponível ao consultar conta produz aviso distinto e revoga token',async()=>{
+ let revoked=false;
+ const c=setup({fetcher:async(u,o)=>{
+   if(o.method==='DELETE'){revoked=true;return {ok:true}};
+   if(u.endsWith('/api/token'))return {ok:true,json:async()=>({access_token:'abcdefghijklmnop'})};
+   throw new TypeError('Failed to fetch');
+ }});
+ await c.auth.beginLogin();
+ const pending=JSON.parse([...c.data.values()][0]);
+ c.location.search='?code=abcdefg&state='+pending.state;
+ assert.equal((await c.auth.completeRedirect()).status,'account-network-error');
+ assert.equal(revoked,true);
 });

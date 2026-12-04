@@ -83,6 +83,9 @@ class Tests(unittest.TestCase):
         row[3] = False
         with self.assertRaises(SheetsError):
             decode_game(row)
+        g["rated"] = False
+        with self.assertRaises(SheetsError):
+            encode_game(g)
 
     def test_initial_synchronization_writes_two_months(self):
         api = MemorySheets()

@@ -58,6 +58,8 @@ def _bool(value):
 
 
 def encode_game(game):
+    if game.get("rated") is not True:
+        raise SheetsError("Somente partidas ranqueadas podem ser gravadas")
     opening = game.get("opening") or {}
     opponent = game.get("opponent") or {}
     return [

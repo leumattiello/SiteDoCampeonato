@@ -45,6 +45,10 @@ function fixture(opts={}) {
   }
   const state={mutated:false, id:opts.id || 'BACKUP-IDENTIFIER', held:false};
   const sheets = {'2':new FakeSheet('2',rows),'Jogadores':new FakeSheet('Jogadores',json(nicks))};
+  if (!opts.missingAudits) {
+    sheets._AuditoriaLichess = new FakeSheet('_AuditoriaLichess', [['Data UTC','Aba','Linha','ID jogo','Brancas','Pretas','Antes B','Antes C','Antes E','Depois B','Depois C','Depois E']]);
+    sheets._AuditoriaVinculosLichess = new FakeSheet('_AuditoriaVinculosLichess', [['UTC','Aba','Linha','Brancas','Pretas','ID','F antes','F depois','Verificação']]);
+  }
   const ss={
     getId:()=>state.id,
     getSpreadsheetTimeZone:()=>'America/Sao_Paulo',

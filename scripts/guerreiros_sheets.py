@@ -17,7 +17,7 @@ import time
 from urllib.parse import quote
 
 from scripts.collect_guerreiros import (
-    GAME_ID, USERNAME, atomic_json, millis, minus_months, month_windows,
+    GAME_ID, USERNAME, atomic_json, millis, minus_months, month_windows, next_month,
 )
 
 SCHEMA = 1
@@ -214,9 +214,9 @@ class SheetStore:
         for row in conf[1:]:
             if not row or not row[0]:
                 continue
-            if len(row) < 2 or row[0] in config:
+            if row[0] in config or (len(row) < 2 and row[0] != "sinceMs"):
                 raise SheetsError("Configuração duplicada ou vazia")
-            config[str(row[0])] = row[1]
+            config[str(row[0])] = row[1] if len(row) > 1 else ""
         if config.get("username") != self.username or _int(
                 config.get("schemaVersion")) != SCHEMA:
             raise SheetsError("Planilha não corresponde ao jogador/versão esperados")
@@ -338,8 +338,8 @@ class SheetStore:
             month = remote["months"].get(key)
             row_idx = month["rowIndex"] if month else remote["nextControlRow"]
             complete = until == millis(
-                (start.replace(day=1, hour=0, minute=0, second=0, microsecond=0) +
-                 __import__("datetime").timedelta(days=32)).replace(day=1))
+                next_month(start.replace(day=1, hour=0, minute=0,
+                                         second=0, microsecond=0)))
             self.api.ensure_capacity("Controle", row_idx)
             self.api.update("Controle", f"A{row_idx}:F{row_idx}", [[
                 key, millis(start), until, payload["checkedAtMs"], len(games),

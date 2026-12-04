@@ -1,52 +1,75 @@
-# Guerreiros — G1: coleta de partidas ranqueadas (piloto)
+# Guerreiros — Entrega G1: partidas ranqueadas com persistência no Google Sheets
 
-**Escopo aprovado:** somente partidas públicas **ranqueadas** de Humberto_M (Humberto), independentemente da modalidade Lichess. Partidas casuais/amistosas, abortadas e em andamento ficam fora dos indicadores. Xadrez tradicional e variantes são identificados separadamente, sem misturar métricas.
+## Escopo aprovado
 
-**Período:** os 24 meses de calendário anteriores à primeira execução, em UTC; o primeiro marco (sinceMs) fica fixado no cache. Cada execução futura acrescenta as partidas do mês corrente e permite aumentar a cobertura histórica, sem abandonar o histórico já coletado. Após G1, a estratégia de ampliação para anos anteriores será um trabalho separado. Uma nova coleta sem cache estabelece novo marco de 24 meses e não recupera automaticamente os meses antigos.
+- **Primeiro jogador:** Humberto, Lichess: `Humberto_M`.
+- **Somente partidas públicas ranqueadas** (`rated=true`) e encerradas.
+- Todas as modalidades; `variant`, `speed` e `perf` preservados separadamente.
+- **Período inicial:** 24 meses de calendário contados da primeira execução bem-sucedida, com ampliação histórica planejada para entrega futura.
+- Sem consulta ou alteração à planilha oficial **Campeonato de Xadrez**. Sem dependência de login OAuth do Lichess (PR #17 permanece em espera).
 
-## O que G1 entrega
+## Estrutura verificada no Google Drive
 
-- Script scripts/collect_guerreiros.py, independente de Apps Script, Google Sheets e login OAuth.
-- Exportação pública Lichess: GET /api/games/user/Humberto_M, Accept application/x-ndjson, com rated=true, ongoing=false, finished=true, opening=true, moves=false, clocks=false, evals=false.
-- Janelas mensais em UTC, mais recentes primeiro; a execução padrão consulta no máximo 2 meses.
-- Cada mês é gravado atomicamente em .cache/guerreiros/humberto_m/YYYY-MM.json. Meses passados concluídos não são consultados de novo; o mês corrente pode ser atualizado uma vez a cada 24 horas.
-- Arquivo consolidado data/guerreiros/humberto_m.json com jogos normalizados, IDs únicos e metadados de cobertura (monthsAvailable, monthsRequested, complete, monthDetails). **Nunca interprete o total enquanto complete=false como todas as partidas do período.**
-- Sem PGN, lances, tokens, análises de computador ou credenciais nos JSONs desta fase. Os IDs preservados permitem ampliar a coleta de lances no futuro.
-- Em HTTP 429: a primeira repetição é feita depois de pelo menos 60 segundos; se continuar, a execução é interrompida. A janela não é salva como concluída. As requisições não são paralelas.
-- Os campos ausentes (abertura, rating, modalidade etc.) permanecem nulos; a origem não é completada por suposições.
+- Pasta principal: [Reinos do Xadrez](https://drive.google.com/drive/folders/1pLrJhP0G_IcRoPXokXDs0aLN4lh8jI7T)
+- Subpasta: [Guerreiros](https://drive.google.com/drive/folders/1rfxKBcGcmnUMVceKa2jY7prbw5CFXssj)
+- Subpasta: [Humberto_M](https://drive.google.com/drive/folders/1Yy2QjnJ0SDsqpK4alfWfOHrwq13doLLY)
+- **Planilha do piloto:** [Guerreiros — Humberto_M](https://docs.google.com/spreadsheets/d/1klHzciIsyFdEEtDntK2vjOcLPj_yJ941hUcYT_bNt6E/edit)
+- **Planilha oficial:** [Campeonato de Xadrez](https://docs.google.com/spreadsheets/d/1YlGQwfYdT_J633frIN_wPiW3ExYqjC1gcum2xi1KwGc/edit), separada, intocada por G1.
 
-**Atenção:** o cache de GitHub Actions é um mecanismo de aceleração e pode ser descartado pela plataforma. A execução salva também um artefato contendo o estado e os dados para auditoria, mas esse artefato também tem prazo de retenção. Para a versão definitiva, será necessário escolher armazenamento durável e recuperação de snapshots antes de incluir os demais jogadores. G1 não publica automaticamente esses dados no site.
+A planilha Guerreiros já foi criada sob a propriedade do usuário, sem compartilhar automaticamente com o público. Contém três abas:
 
-## Teste local
+1. `Partidas`: uma linha por partida, com ID Lichess, datas, ranqueada, status, resultado, cor, adversário, ratings, modalidade, variante e abertura. Os IDs são a chave lógica de deduplicação.
+2. `Controle`: mês, início e fim exclusivo da janela, instante da consulta, número de partidas e flag de mês completo.
+3. `Configuracao`: usuário, versão do esquema e o marcador `sinceMs` para manter a janela inicial fixa. **Não alterar manualmente** o nome das abas, cabeçalhos ou valores de controle.
 
-Comando de testes:
+## Funcionamento da sincronização
+
+O workflow independente `Guerreiros — sincronizar Humberto no Google Sheets` executa `python -m scripts.sync_guerreiros_sheets`.
+
+1. Autentica-se com uma conta de serviço Google, com autorização somente para a planilha do piloto.
+2. Lê a própria planilha como **fonte autoritativa**, verifica cabeçalhos, jogador, versão, meses e duplicidade de IDs.
+3. Reconstitui um cache temporário de meses concluídos. O cache do runner não é a fonte persistente.
+4. Coleta a próxima janela mensal ainda não atualizada na API pública do Lichess, com filtros `rated=true`, `finished=true` e `ongoing=false`. Não baixa PGNs/lances nesta etapa.
+5. Grava **apenas IDs ausentes** na aba `Partidas`, em lotes, e **relê** as partidas para confirmar a gravação.
+6. Só depois confirma a quantidade e atualiza a linha correspondente em `Controle`. Uma falha antes da confirmação deixa o mês pendente; a execução seguinte relê e deduplica as linhas já gravadas.
+7. Repete até o máximo de janelas configurado (2 por padrão), sem requisições paralelas. Trata HTTP 429 do Lichess com pausa mínima de um minuto.
+
+O período e a cobertura são registrados na planilha; uma coleta parcial não deve ser confundida com o histórico completo. Os valores ausentes não são inferidos. O serviço **não grava em nenhum arquivo do campeonato**.
+
+## Configuração necessária no Google Cloud e GitHub
+
+**Atenção:** a sincronização automática só poderá gravar dados depois que uma credencial for configurada. A conexão Google Drive utilizada nesta conversa não é automaticamente uma credencial disponível no GitHub Actions.
+
+1. No Google Cloud Console, crie ou selecione um projeto, ative a **Google Sheets API** e crie uma **conta de serviço**.
+2. Gere uma credencial **JSON** dessa conta de serviço. Evite deixar cópias em diretórios compartilhados. Não envie a chave pelo chat.
+3. No Google Sheets, abra **Guerreiros — Humberto_M** e compartilhe **somente essa planilha** com o endereço `client_email` da conta de serviço, como **Editor**. **Não** compartilhe a pasta principal, a planilha oficial ou a pasta Backups.
+4. No repositório GitHub `leumattiello/SiteDoCampeonato`, abra **Settings → Secrets and variables → Actions → New repository secret**. Defina o nome exato **`GOOGLE_GUERREIROS_SERVICE_ACCOUNT_JSON`** e cole o conteúdo JSON completo. Não crie arquivo de chave no repositório.
+5. Após o merge autorizado da PR #18, execute manualmente **Actions → Guerreiros — sincronizar Humberto no Google Sheets → Run workflow**, inicialmente com `max_windows = 1`. Confira `Controle` e `Partidas` antes de ampliar a coleta.
+6. Só então deixe a execução diária completar gradualmente os demais meses; consulte o relatório da Action em caso de falhas.
+
+O fluxo novo faz o próprio bloqueio quando o segredo estiver ausente, sem tocar nas demais planilhas.
+
+## Testes
+
+Todos os testes automatizados da persistência são offline: não precisam de credencial nem fazem alterações no Drive.
 
     python3 -m unittest discover -s tests -p 'test_collect_guerreiros.py' -v
+    python3 -m unittest discover -s tests -p 'test_guerreiros_sheets.py' -v
 
-Para uma coleta pública controlada (sem token), execute a partir da raiz do repositório:
+Os testes abrangem a coleta somente de partidas ranqueadas; janelas mensais; meses completos e parciais; consistência de esquema; identificação e contagem de partidas; recuperação de escrita interrompida depois do envio das partidas, mas antes de marcar `Controle`; rejeição de IDs duplicados; e rejeição de planilha atribuída a outro usuário.
 
-    python3 scripts/collect_guerreiros.py --username Humberto_M --max-windows 2
+A PR continua gerando uma **amostra anônima de um mês**, separada da planilha, para validação de integração com a API do Lichess. Essa amostra **não** representa a persistência remota completa; gravar de fato no Google Sheets exige a credencial configurada.
 
-A opção --max-windows aceita 1 a 36 meses por execução. Não significa quantidade de jogos por mês: cada resposta mensal é processada integralmente; uma resposta grande demais provoca erro, nunca truncamento silencioso. Os meses ainda não coletados constam como indisponíveis no JSON.
+## Limitações e próximas fases
 
-**Não execute em paralelo** nem tente contornar pausas ou limites da API. O Lichess recomenda uma única requisição por vez e pausa de um minuto ao receber HTTP 429.
+- A planilha é adequada ao piloto, mas grandes coleções podem exigir leituras paginadas ou uma base analítica própria em vez de reler todas as linhas a cada coleta.
+- Não persistimos PGNs nem avaliações de lances neste estágio. Os IDs públicos permitem buscar os jogos encerrados futuramente.
+- Sem mecanismo de provisionamento automático de novos jogadores: cada um terá sua planilha na própria pasta; devem-se autorizar apenas os arquivos necessários.
+- Ainda não é possível homologar a escrita real pelo GitHub Actions sem a permissão/credencial da conta de serviço.
+- **G2:** cálculos e métricas a partir das partidas da planilha.
+- **G3–G6:** gráficos, repertório e orientações de estudo.
 
-## Execução no GitHub Actions
-
-Workflow separado: Guerreiros — coletar Humberto (piloto).
-
-- workflow_dispatch: execução manual depois que o workflow estiver disponível na branch principal.
-- Agendamento diário: processa 2 janelas por execução para avançar gradualmente até concluir os 24 meses.
-- Usa actions/cache para recuperar o cache anterior, com chaves específicas por execução.
-- Publica artefato guerreiros-humberto-piloto contendo o JSON consolidado e cópias das janelas/cache.
-- Não edita planilha, site, PR #17, histórico oficial ou dados do campeonato.
-
-O workflow de validação de PR pode fazer uma pequena consulta real de 1 janela mensal na branch G1, com relatório separado e falha não bloqueante; testes de unidade são **sempre offline**.
-
-## Próximas entregas (não incluídas na G1)
-
-- **G2:** motor estatístico com filtros por modalidade, cor, período, perfis e confiabilidade da amostra.
-- **G3–G6:** interface Guerreiros, visualizações, repertório de aberturas e recomendações justificadas.
-- **Fase futura:** avaliação de lances apenas em partidas encerradas e armazenamento de dados de análise separado.
-
-Documentação da API: https://lichess-org.github.io/api/#tag/Games/operation/apiGamesUser .
+Documentação oficial:
+- https://lichess-org.github.io/api/#tag/Games/operation/apiGamesUser
+- https://developers.google.com/workspace/guides/create-credentials
+- https://developers.google.com/workspace/sheets/api/limits

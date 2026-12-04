@@ -1,75 +1,87 @@
-# Guerreiros — Entrega G1: partidas ranqueadas com persistência no Google Sheets
+# Guerreiros — G1: piloto com Apps Script vinculado à planilha
 
-## Escopo aprovado
+## Objetivo e escopo
 
-- **Primeiro jogador:** Humberto, Lichess: `Humberto_M`.
-- **Somente partidas públicas ranqueadas** (`rated=true`) e encerradas.
-- Todas as modalidades; `variant`, `speed` e `perf` preservados separadamente.
-- **Período inicial:** 24 meses de calendário contados da primeira execução bem-sucedida, com ampliação histórica planejada para entrega futura.
-- Sem consulta ou alteração à planilha oficial **Campeonato de Xadrez**. Sem dependência de login OAuth do Lichess (PR #17 permanece em espera).
+O histórico inicial de **Humberto**, conta Lichess **Humberto_M**, abrange os **24 meses de calendário anteriores à primeira execução**. A importação é incremental por mês, começando pelos meses mais recentes. São consideradas **exclusivamente partidas públicas, ranqueadas (rated) e terminadas**, de todas as modalidades; informações de variantes permanecem separadas dos jogos convencionais.
 
-## Estrutura verificada no Google Drive
+Esta implementação **não altera a planilha do campeonato** e não depende da PR #17 (login Lichess, em espera).
 
-- Pasta principal: [Reinos do Xadrez](https://drive.google.com/drive/folders/1pLrJhP0G_IcRoPXokXDs0aLN4lh8jI7T)
-- Subpasta: [Guerreiros](https://drive.google.com/drive/folders/1rfxKBcGcmnUMVceKa2jY7prbw5CFXssj)
-- Subpasta: [Humberto_M](https://drive.google.com/drive/folders/1Yy2QjnJ0SDsqpK4alfWfOHrwq13doLLY)
-- **Planilha do piloto:** [Guerreiros — Humberto_M](https://docs.google.com/spreadsheets/d/1klHzciIsyFdEEtDntK2vjOcLPj_yJ941hUcYT_bNt6E/edit)
-- **Planilha oficial:** [Campeonato de Xadrez](https://docs.google.com/spreadsheets/d/1YlGQwfYdT_J633frIN_wPiW3ExYqjC1gcum2xi1KwGc/edit), separada, intocada por G1.
+## Estrutura de arquivos e responsabilidade
 
-A planilha Guerreiros já foi criada sob a propriedade do usuário, sem compartilhar automaticamente com o público. Contém três abas:
+- Pasta principal do Google Drive: [Reinos do Xadrez](https://drive.google.com/drive/folders/1pLrJhP0G_IcRoPXokXDs0aLN4lh8jI7T).
+- Subpasta: [Guerreiros / Humberto_M](https://drive.google.com/drive/folders/1Yy2QjnJ0SDsqpK4alfWfOHrwq13doLLY).
+- Arquivo destinado ao piloto: [Guerreiros — Humberto_M](https://docs.google.com/spreadsheets/d/1klHzciIsyFdEEtDntK2vjOcLPj_yJ941hUcYT_bNt6E/edit).
+- Planilha oficial do campeonato: [Campeonato de Xadrez](https://docs.google.com/spreadsheets/d/1YlGQwfYdT_J633frIN_wPiW3ExYqjC1gcum2xi1KwGc/edit).
 
-1. `Partidas`: uma linha por partida, com ID Lichess, datas, ranqueada, status, resultado, cor, adversário, ratings, modalidade, variante e abertura. Os IDs são a chave lógica de deduplicação.
-2. `Controle`: mês, início e fim exclusivo da janela, instante da consulta, número de partidas e flag de mês completo.
-3. `Configuracao`: usuário, versão do esquema e o marcador `sinceMs` para manter a janela inicial fixa. **Não alterar manualmente** o nome das abas, cabeçalhos ou valores de controle.
+A planilha do piloto **já existe e está inicializada**, porém **a automação ainda precisa ser instalada e autorizada uma vez pelo proprietário**. Os arquivos do Apps Script no repositório são o código-fonte versionado; enviar a PR ao GitHub **não instala nem executa** automaticamente código no Apps Script do Google.
 
-## Funcionamento da sincronização
+Abas da planilha do piloto:
 
-O workflow independente `Guerreiros — sincronizar Humberto no Google Sheets` executa `python -m scripts.sync_guerreiros_sheets`.
+| Aba | Conteúdo |
+| --- | --- |
+| Partidas | Uma linha por jogo, com ID, datas em epoch ms, resultado, cor, ratings, modalidade, variante, ECO, abertura, URL. ID é a chave lógica de deduplicação. |
+| Controle | Uma linha por mês/intervalo processado, momento da consulta, contagem e sinalização de mês completo. |
+| Configuracao | Nick, versão do esquema e data inicial fixa (sinceMs). |
 
-1. Autentica-se com uma conta de serviço Google, com autorização somente para a planilha do piloto.
-2. Lê a própria planilha como **fonte autoritativa**, verifica cabeçalhos, jogador, versão, meses e duplicidade de IDs.
-3. Reconstitui um cache temporário de meses concluídos. O cache do runner não é a fonte persistente.
-4. Coleta a próxima janela mensal ainda não atualizada na API pública do Lichess, com filtros `rated=true`, `finished=true` e `ongoing=false`. Não baixa PGNs/lances nesta etapa.
-5. Grava **apenas IDs ausentes** na aba `Partidas`, em lotes, e **relê** as partidas para confirmar a gravação.
-6. Só depois confirma a quantidade e atualiza a linha correspondente em `Controle`. Uma falha antes da confirmação deixa o mês pendente; a execução seguinte relê e deduplica as linhas já gravadas.
-7. Repete até o máximo de janelas configurado (2 por padrão), sem requisições paralelas. Trata HTTP 429 do Lichess com pausa mínima de um minuto.
+**Não renomear** as abas ou cabeçalhos e não modificar as linhas de controle manualmente.
 
-O período e a cobertura são registrados na planilha; uma coleta parcial não deve ser confundida com o histórico completo. Os valores ausentes não são inferidos. O serviço **não grava em nenhum arquivo do campeonato**.
+## Instalação inicial — passo a passo
 
-## Configuração necessária no Google Cloud e GitHub
+A instalação usa **sua conta Google** e um novo projeto Apps Script **vinculado exclusivamente à planilha do jogador**. Não é preciso criar conta de serviço, gerar chave JSON ou configurar segredos no GitHub.
 
-**Atenção:** a sincronização automática só poderá gravar dados depois que uma credencial for configurada. A conexão Google Drive utilizada nesta conversa não é automaticamente uma credencial disponível no GitHub Actions.
+1. Abra a planilha [Guerreiros — Humberto_M](https://docs.google.com/spreadsheets/d/1klHzciIsyFdEEtDntK2vjOcLPj_yJ941hUcYT_bNt6E/edit) e selecione **Extensões → Apps Script**. Não abra o Apps Script a partir da planilha oficial.
+2. No novo projeto, atribua o nome **Guerreiros — Coletor Lichess**.
+3. No editor, abra **Código.gs / Code.gs** e substitua todo o conteúdo padrão pelo conteúdo integral do arquivo **[apps-script/guerreiros/Code.gs](https://github.com/leumattiello/SiteDoCampeonato/blob/feat/guerreiros-g1-coletor-rated-humberto/apps-script/guerreiros/Code.gs)**, da versão aprovada na PR #18.
+4. Em **Configurações do projeto**, habilite **Mostrar arquivo de manifesto appsscript.json no editor**. No manifesto, substitua o conteúdo pelo **[apps-script/guerreiros/appsscript.json](https://github.com/leumattiello/SiteDoCampeonato/blob/feat/guerreiros-g1-coletor-rated-humberto/apps-script/guerreiros/appsscript.json)**. Salve.
+5. Na lista de funções, selecione **guerreirosConsultarStatus** e clique em **Executar**. Autorize o script na sua própria conta Google, quando solicitado. Ele apenas consulta a estrutura e não escreve nem acessa o Lichess.
+6. Selecione **guerreirosTestarUmaJanela** e execute manualmente. Essa função realiza **uma** janela de coleta real, começando pelo mês atual. Verifique na aba **Partidas** os IDs/resultado/rating, e na aba **Controle** a janela registrada. Use **Executions / Execuções** ou o histórico do editor para consultar logs e erros. Se o Lichess recusar a consulta, **não** marque o mês como concluído manualmente.
+7. Quando o teste estiver homologado, selecione **guerreirosInstalarAgendamento** e execute **uma vez**. Um acionador temporal diário executará **guerreirosSincronizar**, até duas janelas por execução (incluindo atualização do mês corrente).
+8. Para interromper a coleta, execute **guerreirosDesativarAgendamento** ou desative o acionador no editor. Para consultar o estado sem nova coleta, execute **guerreirosConsultarStatus**.
 
-1. No Google Cloud Console, crie ou selecione um projeto, ative a **Google Sheets API** e crie uma **conta de serviço**.
-2. Gere uma credencial **JSON** dessa conta de serviço. Evite deixar cópias em diretórios compartilhados. Não envie a chave pelo chat.
-3. No Google Sheets, abra **Guerreiros — Humberto_M** e compartilhe **somente essa planilha** com o endereço `client_email` da conta de serviço, como **Editor**. **Não** compartilhe a pasta principal, a planilha oficial ou a pasta Backups.
-4. No repositório GitHub `leumattiello/SiteDoCampeonato`, abra **Settings → Secrets and variables → Actions → New repository secret**. Defina o nome exato **`GOOGLE_GUERREIROS_SERVICE_ACCOUNT_JSON`** e cole o conteúdo JSON completo. Não crie arquivo de chave no repositório.
-5. Após o merge autorizado da PR #18, execute manualmente **Actions → Guerreiros — sincronizar Humberto no Google Sheets → Run workflow**, inicialmente com `max_windows = 1`. Confira `Controle` e `Partidas` antes de ampliar a coleta.
-6. Só então deixe a execução diária completar gradualmente os demais meses; consulte o relatório da Action em caso de falhas.
+**Não execute o instalador de acionadores na planilha oficial.** O código verifica o ID da planilha em todas as operações de leitura e gravação, interrompendo se o projeto não estiver vinculado a `Guerreiros — Humberto_M`.
 
-O fluxo novo faz o próprio bloqueio quando o segredo estiver ausente, sem tocar nas demais planilhas.
+### Autorizações
 
-## Testes
+O manifesto pede apenas:
 
-Todos os testes automatizados da persistência são offline: não precisam de credencial nem fazem alterações no Drive.
+- `spreadsheets.currentonly`: acesso à planilha à qual o projeto está vinculado;
+- `script.external_request`: consulta à API pública Lichess pelo `UrlFetchApp`;
+- `script.scriptapp`: criação/remoção do acionador temporal.
 
+A autorização inicial é do usuário que executa o script, e o acionador instalado roda sob a autorização desse usuário.
+
+## Como funciona e por que não perde jogos
+
+- A própria planilha é a fonte persistente: **não depende de cache efêmero do GitHub Actions**.
+- `Configuracao!B4` registra o marco inicial de 24 meses, na primeira execução, sem recalcular a origem nas próximas execuções.
+- O coletor consulta o Lichess com `rated=true`, `finished=true`, `ongoing=false`, `moves=false`, `opening=true` e formato NDJSON. Jogos amistosos, abortados e não terminados são excluídos.
+- `UrlFetchApp` recebe respostas em memória; por isso o coletor usa o limite **250 partidas por requisição** e **divide recursivamente a janela** se receber 250 jogos. Uma consulta cheia nunca é tratada como confirmação de cobertura completa. A janela só termina quando todas as subdivisões são processadas.
+- A versão inicial limita as requisições por execução, o tempo e o tamanho dos dados. Se algum limite for alcançado, a janela não é marcada como concluída.
+- A gravação é por blocos. O coletor verifica os IDs já existentes, acrescenta só os ausentes, relê a planilha e **somente então** marca o mês como concluído na aba Controle. Se o processo for interrompido antes do último passo, a próxima execução retoma sem duplicar registros.
+- Meses históricos completos são preservados; o mês corrente é atualizado no máximo uma vez a cada 24 horas.
+- Uma resposta HTTP 429 interrompe a coleta e impede novas consultas por pelo menos 60 segundos. A próxima execução agendada retoma naturalmente.
+- Nenhum PGN, lance individual ou avaliação de computador é armazenado nesta entrega.
+- O código usa `LockService` para evitar duas sincronizações simultâneas no mesmo projeto e verifica a identidade da planilha **antes** de tocar em dados.
+
+## Testes e validação
+
+Na raiz do repositório:
+
+    npm test
     python3 -m unittest discover -s tests -p 'test_collect_guerreiros.py' -v
-    python3 -m unittest discover -s tests -p 'test_guerreiros_sheets.py' -v
 
-Os testes abrangem a coleta somente de partidas ranqueadas; janelas mensais; meses completos e parciais; consistência de esquema; identificação e contagem de partidas; recuperação de escrita interrompida depois do envio das partidas, mas antes de marcar `Controle`; rejeição de IDs duplicados; e rejeição de planilha atribuída a outro usuário.
+Os testes Node simulam as APIs do Google e do Lichess **sem fazer chamadas de rede**, e cobrem filtros rated, posição/resultado, idempotência e retomada após interrupção, paginação por subdivisão, limite de HTTP 429, marcadores mensais e bloqueio contra instalação na planilha oficial. Os testes Python mantêm verificações independentes sobre normalização e coleta pública.
 
-A PR continua gerando uma **amostra anônima de um mês**, separada da planilha, para validação de integração com a API do Lichess. Essa amostra **não** representa a persistência remota completa; gravar de fato no Google Sheets exige a credencial configurada.
+A PR continua gerando uma amostra anônima do Lichess em um artefato de teste para conferir a disponibilidade da API; essa amostra não grava na planilha.
 
-## Limitações e próximas fases
+**Importante:** os testes de CI verificam a lógica, mas **não substituem a execução manual real do novo Apps Script**, que exige autorização do proprietário no editor do Google.
 
-- A planilha é adequada ao piloto, mas grandes coleções podem exigir leituras paginadas ou uma base analítica própria em vez de reler todas as linhas a cada coleta.
-- Não persistimos PGNs nem avaliações de lances neste estágio. Os IDs públicos permitem buscar os jogos encerrados futuramente.
-- Sem mecanismo de provisionamento automático de novos jogadores: cada um terá sua planilha na própria pasta; devem-se autorizar apenas os arquivos necessários.
-- Ainda não é possível homologar a escrita real pelo GitHub Actions sem a permissão/credencial da conta de serviço.
-- **G2:** cálculos e métricas a partir das partidas da planilha.
-- **G3–G6:** gráficos, repertório e orientações de estudo.
+## Limitações / próximas entregas
 
-Documentação oficial:
-- https://lichess-org.github.io/api/#tag/Games/operation/apiGamesUser
-- https://developers.google.com/workspace/guides/create-credentials
-- https://developers.google.com/workspace/sheets/api/limits
+- **G1:** coleta e persistência de Humberto, últimos 24 meses, ampliáveis progressivamente em trabalhos posteriores.
+- **G2:** motor estatístico a partir dos registros, independente do Apps Script de gravação.
+- **G3–G6:** ficha de Guerreiro, desempenho, repertório e recomendações justificadas.
+- Um histórico muito volumoso pode exigir leitura paginada ou outra solução de armazenamento. O limite operacional de 50 mil linhas aplica-se **ao piloto atual**.
+- O script vinculado fica no ambiente Google do proprietário; o repositório guarda a fonte versionada. Alterações futuras no repositório precisam ser atualizadas no projeto Apps Script para entrar em produção.
+
+Referências: [Lichess API](https://lichess-org.github.io/api/#tag/Games/operation/apiGamesUser), [Cotas Apps Script](https://developers.google.com/apps-script/guides/services/quotas), [Acionadores temporais](https://developers.google.com/apps-script/guides/triggers/installable).

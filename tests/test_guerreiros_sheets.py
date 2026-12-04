@@ -42,15 +42,22 @@ class MemorySheets:
         if sheet == "Controle" and self.fail_control:
             self.fail_control = False
             raise SheetsError("Falha simulada ao marcar mês")
-        match = re.fullmatch(r"[A-Z]+(\d+):[A-Z]+(\d+)", area)
+        match = re.fullmatch(r"([A-Z]+)(\d+):([A-Z]+)(\d+)", area)
         if not match:
             raise ValueError("Área inválida")
-        first = int(match.group(1))
+        first = int(match.group(2))
+        col = 0
+        for letter in match.group(1):
+            col = col * 26 + ord(letter) - 64
+        col -= 1
         table = self.tables[sheet]
         for idx, row in enumerate(rows, first - 1):
             while len(table) <= idx:
                 table.append([])
-            table[idx] = deepcopy(row)
+            while len(table[idx]) < col + len(row):
+                table[idx].append("")
+            for offset, value in enumerate(row):
+                table[idx][col + offset] = deepcopy(value)
 
 
 def game_for(start_ms, gid):

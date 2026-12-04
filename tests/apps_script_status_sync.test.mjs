@@ -23,6 +23,7 @@ function fixture({apiStatus='started',winner=null,sheetStatus='Jogador em outra 
    appendRow(r){this.data.push(r.slice());changes.push(['audit',this.name]);}
  }
  sheets['2']=new Sheet('2',rows);sheets.Jogadores=new Sheet('Jogadores',players);
+ sheets._AuditoriaLichess = new Sheet('_AuditoriaLichess', [['Data UTC','Aba','Linha','ID jogo','Brancas','Pretas','Antes B','Antes C','Antes E','Depois B','Depois C','Depois E']]);
  const props={LICHESS_API_TOKEN:'FAKE',...(authorized?{GRAVACAO_HABILITADA:'SIM',PLANILHA_ID_AUTORIZADA:'BACKUP'}:{})};
  const world={
   SpreadsheetApp:{getActiveSpreadsheet:()=>({getId:()=> 'BACKUP',getSheetByName:n=>sheets[n]||null,insertSheet:n=>(sheets[n]=new Sheet(n,[])),getSpreadsheetTimeZone:()=> 'America/Sao_Paulo'}),flush:()=>{}},

@@ -99,12 +99,12 @@ export class LichessAuth {
   async completeRedirect() {
     const params = new URLSearchParams(this.location.search || '');
     if (!params.has('code') && !params.has('error')) return {status: 'none'};
-    // A callback nunca é usada em hosts de prévia/terceiros.
+    // Remover code/state da URL antes de qualquer chamada de rede.
     try { this.#eraseCallbackQuery(); } catch { return {status: 'error'}; }
     let pending;
     try { pending = JSON.parse(this.storage?.getItem(PENDING_KEY) || 'null'); }
     catch { pending = null; }
-    this.#forgetPending(); // estado/verifier de uso único
+    this.#forgetPending(); // transação de uso único
     if (!this.available || !pending || typeof pending !== 'object' ||
         !Number.isFinite(pending.createdAt) ||
         this.now() < pending.createdAt ||
@@ -117,41 +117,72 @@ export class LichessAuth {
       return {status: 'invalid-state'};
     }
     if (params.has('error')) return {status: 'cancelled'};
+
+    // Lichess documenta códigos/tokens alfanuméricos com underscore e
+    // exige clientes preparados para pelo menos 512 caracteres.
+    // O limite anterior de 256 rejeitava respostas válidas maiores.
+    const code = params.get('code');
     if (params.getAll('code').length !== 1 ||
-        !/^[A-Za-z0-9_]{5,256}$/.test(params.get('code') || '')) {
-      return {status: 'error'};
+        !/^[A-Za-z0-9_]{5,2048}$/.test(code || '')) {
+      return {status: 'invalid-code'};
     }
-    let token = null;
+
+    let response;
     try {
-      const response = await this.fetcher(HOST + '/api/token', {
+      response = await this.fetcher(HOST + '/api/token', {
         method: 'POST',
         headers: {'Content-Type': 'application/x-www-form-urlencoded'},
         body: new URLSearchParams({
-          grant_type: 'authorization_code', code: params.get('code'),
+          grant_type: 'authorization_code', code,
           code_verifier: pending.verifier, redirect_uri: pending.redirectUri,
           client_id: LICHESS_CLIENT_ID,
         }).toString(),
         cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer',
       });
-      if (!response.ok) return {status: 'error'};
-      const grant = await response.json();
-      if (!/^[A-Za-z0-9_]{8,256}$/.test(grant?.access_token || '')) return {status:'error'};
-      token = grant.access_token;
-      const accountResponse = await this.fetcher(HOST + '/api/account', {
+    } catch {
+      // Não registrar token, código, estado nem cabeçalhos.
+      return {status: 'token-network-error'};
+    }
+    if (!response.ok) {
+      return {status: 'token-exchange-failed',
+        httpStatus: Number.isInteger(response.status) ? response.status : null};
+    }
+    let grant;
+    try { grant = await response.json(); }
+    catch { return {status: 'invalid-token-response'}; }
+    const token = grant?.access_token;
+    if (typeof token !== 'string' ||
+        !/^[A-Za-z0-9_]{8,2048}$/.test(token)) {
+      return {status: 'invalid-token-response'};
+    }
+    const failAccount = async result => {
+      try { await this.#revoke(token); }
+      catch { /* falha de revogação não expõe token */ }
+      return result;
+    };
+    let accountResponse;
+    try {
+      accountResponse = await this.fetcher(HOST + '/api/account', {
         headers: {Authorization: 'Bearer ' + token},
         cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer',
       });
-      if (!accountResponse.ok) throw new Error('Falha ao validar conta');
-      const account = await accountResponse.json();
-      if (typeof account?.username !== 'string' ||
-          !/^[A-Za-z0-9_-]{2,30}$/.test(account.username)) throw new Error('Conta inválida');
-      this.#token = token;
-      this.#account = {username: account.username};
-      return {status: 'connected', account: this.account};
     } catch {
-      if (token) { try { await this.#revoke(token); } catch { /* sem token local */ } }
-      return {status: 'error'};
+      return failAccount({status: 'account-network-error'});
     }
+    if (!accountResponse.ok) {
+      return failAccount({status: 'account-verification-failed',
+        httpStatus: Number.isInteger(accountResponse.status) ? accountResponse.status : null});
+    }
+    let account;
+    try { account = await accountResponse.json(); }
+    catch { return failAccount({status: 'invalid-account-response'}); }
+    if (typeof account?.username !== 'string' ||
+        !/^[A-Za-z0-9_-]{2,30}$/.test(account.username)) {
+      return failAccount({status: 'invalid-account-response'});
+    }
+    this.#token = token;
+    this.#account = {username: account.username};
+    return {status: 'connected', account: this.account};
   }
   async logout() {
     const token = this.#token;

@@ -20,6 +20,7 @@ class FakeSheet {
     this.rows = structuredClone(rows);
     this.maxRows = 1000;
     this.failNextSet = false;
+    this.plainText = new Set();
   }
   getName() { return this.name; }
   getMaxRows() { return this.maxRows; }
@@ -36,6 +37,12 @@ class FakeSheet {
       getValues: () => Array.from({length: height}, (_, dr) =>
         Array.from({length: width}, (_, dc) =>
           this.rows[row - 1 + dr]?.[col - 1 + dc] ?? '')),
+      setNumberFormat: (format) => {
+        if (format === '@') {
+          for (let dr=0; dr<height; dr++) for (let dc=0; dc<width; dc++)
+            this.plainText.add((row+dr)+':'+(col+dc));
+        }
+      },
       setValues: (values) => {
         assert.equal(values.length, height);
         if (this.failNextSet) {
@@ -47,7 +54,15 @@ class FakeSheet {
           const idx = row - 1 + dr;
           while (this.rows.length <= idx) this.rows.push([]);
           cells.forEach((value, dc) => {
-            this.rows[idx][col - 1 + dc] = value;
+            // Sheets transforma texto YYYY-MM em data automaticamente, exceto em texto puro.
+            const cellKey = (idx+1)+':'+(col+dc);
+            if (this.name === 'Controle' && col + dc === 1 &&
+                typeof value === 'string' && /^\d{4}-\d{2}$/.test(value) &&
+                !this.plainText.has(cellKey)) {
+              this.rows[idx][col - 1 + dc] = new Date(value+'-01T03:00:00.000Z');
+            } else {
+              this.rows[idx][col - 1 + dc] = value;
+            }
           });
         });
       }
@@ -80,9 +95,20 @@ function boot({games=[], sheetId=PLAYER_ID, apiStatus=200}={}) {
   const env = {
     module: {exports:{}},
     Logger: {log: text => logs.push(String(text))},
+    Utilities: {
+      formatDate(date, zone, pattern) {
+        assert.equal(pattern, 'yyyy-MM');
+        const pieces = new Intl.DateTimeFormat('en-CA', {
+          timeZone: zone, year: 'numeric', month: '2-digit'
+        }).formatToParts(date);
+        return pieces.find(p=>p.type==='year').value+'-'+
+               pieces.find(p=>p.type==='month').value;
+      }
+    },
     SpreadsheetApp: {
       getActiveSpreadsheet: () => ({
         getId: () => sheetId,
+        getSpreadsheetTimeZone: () => 'America/Sao_Paulo',
         getSheetByName: name => sheets[name] ?? null
       }),
       flush: () => {}
@@ -172,6 +198,24 @@ test('reanuda importação após escrita de jogos mas falha do marcador, sem dup
   assert.equal(result.totalGames,1);
   assert.equal(records(sheets.Partidas).length,1);
   assert.equal(records(sheets.Controle).length,1);
+});
+
+test('recupera Controle!A2 convertido em data pelo Google Sheets sem duplicar jogos', () => {
+  const {api, sheets, calls} = boot({games: [sample()]});
+  const result = api.g1Executar_(1, NOW);
+  assert.equal(result.totalGames, 1);
+  assert.equal(sheets.Controle.rows[1][0], '2026-12');
+  assert.ok(sheets.Controle.plainText.has('2:1'), 'identificador escrito como texto');
+  // Simula arquivo gerado antes da correção: Sheets converteu 2026-12 para Date.
+  sheets.Controle.rows[1][0] = new Date('2026-12-01T03:00:00.000Z');
+  const status = api.guerreirosConsultarStatus();
+  assert.equal(status.totalPartidas, 1);
+  assert.equal(status.mesesRegistrados, 1);
+  const second = api.g1Executar_(1,NOW);
+  assert.equal(second.totalGames, 1);
+  assert.equal(sheets.Partidas.rows.length, 2, 'sem regravar partidas');
+  assert.equal(sheets.Controle.rows.length, 3, 'prossegue para novembro');
+  assert.equal(calls.length, 2);
 });
 
 test('pula mês corrente atualizado recentemente, recupera mês anterior completo', () => {
